@@ -266,6 +266,45 @@ def test_pipeline_export_with_preprocessor(tmp_path):
         assert "preprocess_features" in c_code
         assert "StandardScaler" in c_code
 
+def test_python_cicd_api(tmp_path):
+    import mml
+
+    X, y = load_iris(return_X_y=True)
+    clf = RandomForestClassifier(n_estimators=5, random_state=42).fit(X, y)
+
+    bundle_path = str(tmp_path / "cicd_model.mml")
+    mml.export(clf, bundle_path, model_name="CICDModel")
+
+    assert mml.verify(bundle_path) is True
+
+    info = mml.inspect(bundle_path)
+    assert info["manifest"]["model_name"] == "CICDModel"
+
+    app_dir = tmp_path / "android_app"
+    (app_dir / "app" / "src" / "main" / "java").mkdir(parents=True)
+    (app_dir / "build.gradle").write_text("// gradle")
+
+    assert mml.add(bundle_path, target_dir=str(app_dir)) is True
+    models = mml.list_models(str(app_dir))
+    assert len(models) == 1
+
+    rem_res = mml.remove("CICDModel", target_dir=str(app_dir))
+    assert len(rem_res["deleted_files"]) > 0
+
+def test_doctor_parity_check(tmp_path):
+    from mml.commands.doctor import DoctorCommand
+    import argparse
+
+    app_dir = tmp_path / "doctor_app"
+    (app_dir / "app" / "src" / "main" / "java").mkdir(parents=True)
+    (app_dir / "build.gradle").write_text("// gradle")
+
+    cmd = DoctorCommand()
+    args = argparse.Namespace(project_dir=str(app_dir))
+    cmd.execute(args)
+
+
+
 
 
 

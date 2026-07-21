@@ -101,9 +101,24 @@ def export(
             logger.error(f"Failed to export target '{exp.target_name}': {e}")
             raise UnsupportedModelError(f"Model type '{type(model).__name__}' could not be converted for target '{exp.target_name}': {e}") from e
 
+    import sys
     from mml import __version__
     created_at = datetime.now(timezone.utc).isoformat()
     bundle_id = str(uuid.uuid4())
+
+    # Build dictionary artifact map
+    artifacts_dict = {rec["target"]: rec for rec in artifact_manifest_records}
+
+    # Detect training library & version
+    mod_name = type(actual_model).__module__.split(".")[0]
+    training_lib = mod_name
+    try:
+        import importlib
+        pkg = importlib.import_module(mod_name)
+        if hasattr(pkg, "__version__"):
+            training_lib = f"{mod_name} {pkg.__version__}"
+    except Exception:
+        pass
 
     # 1. Separated Manifest file (manifest.json) - Package Management Specification v0.1
     manifest = {
@@ -113,16 +128,20 @@ def export(
         "generator": "mml",
         "generator_version": __version__,
         "model_name": model_name,
+        "framework": mod_name,
+        "algorithm": type(actual_model).__name__,
+        "training_library": training_lib,
+        "python_version": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
         "created_at": created_at,
         "targets": generated_targets,
         "dependencies": dependencies or [],
-        "artifacts": artifact_manifest_records,
+        "artifacts": artifacts_dict,
     }
 
     # 2. Separated Metadata file (metadata.json) - ML Schema Specification
     metadata = {
         "model_name": model_name,
-        "model_type": type(model).__name__,
+        "model_type": type(actual_model).__name__,
         "is_pipeline": is_pipeline(model),
         "preprocessing_steps": [type(t).__name__ for t in transformers],
         "feature_names": feature_names or [],
@@ -135,6 +154,7 @@ def export(
             "generated_sizes": generated_sizes,
         }
     }
+
 
 
     if not output_path.endswith(".mml"):

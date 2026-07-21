@@ -19,6 +19,18 @@ class AndroidPlatformInstaller(BasePlatformInstaller):
             if not os.path.isdir(app_dir):
                 os.makedirs(app_dir, exist_ok=True)
 
+        from mml.generators import _find_android_package
+        pkg_info = _find_android_package(target_dir)
+        if pkg_info:
+            pkg_dir, pkg_name, _, _ = pkg_info
+            target_pkg_dir = os.path.join(pkg_dir, "mml", "generated")
+            java_pkg_statement = f"package {pkg_name}.mml.generated;"
+        else:
+            target_pkg_dir = os.path.join(app_dir, "com", "mml", "generated")
+            java_pkg_statement = "package com.mml.generated;"
+
+        os.makedirs(target_pkg_dir, exist_ok=True)
+
         with zipfile.ZipFile(bundle_path, "r") as zf:
             info = inspect_bundle(bundle_path)
             manifest = info.get("manifest", {})
@@ -33,16 +45,17 @@ class AndroidPlatformInstaller(BasePlatformInstaller):
                 logger.error(f"Java artifact for model {model_name} not found in bundle.")
                 return False
 
-            target_pkg_dir = os.path.join(app_dir, "com", "mml", "generated")
-            os.makedirs(target_pkg_dir, exist_ok=True)
-
             java_code = zf.read(java_artifact_path).decode("utf-8")
+            if "package com.mml.generated;" in java_code and java_pkg_statement != "package com.mml.generated;":
+                java_code = java_code.replace("package com.mml.generated;", java_pkg_statement)
+
             out_java_file = os.path.join(target_pkg_dir, f"{model_name}.java")
 
             with open(out_java_file, "w", encoding="utf-8") as out:
                 out.write(java_code)
 
             logger.info(f"Installed Native Android Java model to: {out_java_file}")
+
 
         record_installed_model(target_dir, bundle_path, "android")
         return True

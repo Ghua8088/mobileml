@@ -23,8 +23,22 @@ def load_project_config(target_dir: str) -> Dict[str, Any]:
 
 def save_project_config(target_dir: str, config: Dict[str, Any]):
     config_path = os.path.join(os.path.abspath(target_dir), CONFIG_FILENAME)
-    with open(config_path, "w", encoding="utf-8") as f:
+    tmp_path = f"{config_path}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2)
+    os.replace(tmp_path, config_path)
+
+SUPPORTED_SPEC_VERSIONS = ["0.1", "1.0"]
+
+def load_project_config(target_dir: str) -> Dict[str, Any]:
+    config_path = os.path.join(os.path.abspath(target_dir), CONFIG_FILENAME)
+    if os.path.isfile(config_path):
+        try:
+            with open(config_path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception as e:
+            logger.warning(f"Could not read {CONFIG_FILENAME}: {e}")
+    return {"version": "0.1", "models": {}}
 
 def record_installed_model(target_dir: str, bundle_path: str, platform: str):
     try:
@@ -99,27 +113,46 @@ def validate_bundle(bundle_path: str) -> Dict[str, Any]:
     if not spec_version:
         raise InvalidBundleError("Bundle manifest missing spec_version / mml_version field.")
 
+    if str(spec_version) not in SUPPORTED_SPEC_VERSIONS:
+        raise InvalidBundleError(f"Bundle was generated with an unsupported specification version ({spec_version}). Supported versions: {SUPPORTED_SPEC_VERSIONS}.")
+
     errors = []
     validated_artifacts = []
 
     with zipfile.ZipFile(bundle_path, "r") as zf:
-        artifacts = manifest.get("artifacts", [])
-        if isinstance(artifacts, list):
-            for art in artifacts:
-                if isinstance(art, dict):
-                    path = art.get("path")
-                    expected_sha = art.get("sha256")
-                    
-                    if not path or path not in zf.namelist():
-                        errors.append(f"Missing artifact file: {path}")
-                        continue
-                    
-                    content_bytes = zf.read(path)
-                    actual_sha = compute_sha256(content_bytes)
-                    if expected_sha and actual_sha != expected_sha:
-                        errors.append(f"Checksum mismatch for '{path}': expected {expected_sha}, got {actual_sha}")
-                    else:
-                        validated_artifacts.append(path)
+        raw_artifacts = manifest.get("artifacts", {})
+        if isinstance(raw_artifacts, dict):
+            artifacts_list = list(raw_artifacts.values())
+        elif isinstance(raw_artifacts, list):
+            artifacts_list = raw_artifacts
+        else:
+            artifacts_list = []
+
+        for art in artifacts_list:
+            if isinstance(art, dict):
+                path = art.get("path")
+                expected_sha = art.get("sha256")
+                
+                if not path or path not in zf.namelist():
+                    errors.append(f"Missing artifact file: {path}")
+                    continue
+                
+                content_bytes = zf.read(path)
+                actual_sha = compute_sha256(content_bytes)
+                if expected_sha and actual_sha != expected_sha:
+                    errors.append(f"Checksum mismatch for '{path}': expected {expected_sha}, got {actual_sha}")
+                else:
+                    validated_artifacts.append(path)
+
+    is_valid = len(errors) == 0
+    return {
+        "is_valid": is_valid,
+        "spec_version": spec_version,
+        "bundle_version": manifest.get("bundle_version"),
+        "validated_artifacts": validated_artifacts,
+        "errors": errors
+    }
+
 
     is_valid = len(errors) == 0
     return {
@@ -246,28 +279,31 @@ def list_installed_models(target_dir: str = ".") -> List[Dict[str, Any]]:
 
     models_dict = {}
 
-    search_dirs = [
-        os.path.join(target_dir, "app", "src", "main", "java", "com", "mml", "generated"),
-        os.path.join(target_dir, "android", "app", "src", "main", "java", "com", "mml", "generated"),
+    search_roots = [
+        os.path.join(target_dir, "app", "src", "main", "java"),
+        os.path.join(target_dir, "android", "app", "src", "main", "java"),
     ]
 
-    for sdir in search_dirs:
-        if os.path.isdir(sdir):
-            for fname in os.listdir(sdir):
-                if fname.endswith(".java"):
-                    model_name = fname[:-5]
-                    fpath = os.path.join(sdir, fname)
-                    mtime = os.path.getmtime(fpath)
-                    
-                    cfg_info = config_models.get(model_name, {})
-                    installed_at = cfg_info.get("updated_at") or datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat()
+    for root in search_roots:
+        if os.path.isdir(root):
+            for dirpath, _, filenames in os.walk(root):
+                if dirpath.replace("\\", "/").endswith("mml/generated"):
+                    for fname in filenames:
+                        if fname.endswith(".java") and fname != "MMLPackage.java" and not fname.endswith("Module.java"):
+                            model_name = fname[:-5]
+                            fpath = os.path.join(dirpath, fname)
+                            mtime = os.path.getmtime(fpath)
+                            
+                            cfg_info = config_models.get(model_name, {})
+                            installed_at = cfg_info.get("updated_at") or datetime.fromtimestamp(mtime, tz=timezone.utc).isoformat()
 
-                    models_dict[model_name] = {
-                        "name": model_name,
-                        "java_path": fpath,
-                        "installed_at": installed_at,
-                        "bindings": ["java"]
-                    }
+                            models_dict[model_name] = {
+                                "name": model_name,
+                                "java_path": fpath,
+                                "installed_at": installed_at,
+                                "bindings": ["java"]
+                            }
+
 
     # Check React Native TS helpers
     rn_dir = os.path.join(target_dir, "src", "mml")

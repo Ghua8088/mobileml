@@ -73,3 +73,82 @@ def print_table(title: str, headers: List[str], rows: List[List[str]]):
     for r in rows:
         table.add_row(*r)
     console.print(table)
+
+def print_inspect_summary(info: Dict[str, Any]):
+    """Prints a clean, highly structured summary view of an MML model bundle."""
+    manifest = info.get("manifest", {})
+    metadata = info.get("metadata", {})
+    stats = metadata.get("stats", {})
+
+    model_name = metadata.get("model_name") or manifest.get("model_name", "Unknown")
+    model_type = metadata.get("model_type") or manifest.get("algorithm", "Unknown")
+    framework = manifest.get("framework", "scikit-learn")
+    training_lib = manifest.get("training_library", framework)
+    py_ver = manifest.get("python_version")
+
+    bundle_id = manifest.get("bundle_id", "N/A")
+    bundle_id_short = f"{bundle_id[:8]}..." if len(bundle_id) > 8 else bundle_id
+    spec_ver = manifest.get("spec_version", "0.1")
+    generator = f"{manifest.get('generator', 'MML')} {manifest.get('generator_version', '0.1.0')}"
+    
+    targets = manifest.get("targets", [])
+    raw_artifacts = manifest.get("artifacts", {})
+    if isinstance(raw_artifacts, dict):
+        artifacts = list(raw_artifacts.values())
+    elif isinstance(raw_artifacts, list):
+        artifacts = raw_artifacts
+    else:
+        artifacts = []
+
+    preproc = metadata.get("preprocessing_steps", [])
+    feature_names = metadata.get("feature_names", [])
+    n_features = stats.get("n_features") or len(feature_names)
+    class_names = metadata.get("class_names", [])
+
+    console.print(f"\n[bold underline cyan]Bundle[/bold underline cyan]")
+    console.print(f"Name:             [bold white]{model_name}[/bold white]")
+    console.print(f"Framework:        [bold green]{framework}[/bold green]")
+    console.print(f"Algorithm:        [bold yellow]{model_type}[/bold yellow]")
+    if training_lib:
+        console.print(f"Training Library: {training_lib}")
+    if py_ver:
+        console.print(f"Python Version:   {py_ver}")
+    console.print(f"Bundle ID:        [dim]{bundle_id_short}[/dim]")
+    console.print(f"Spec Version:     {spec_ver}")
+    console.print(f"Generator:        {generator}")
+
+    console.print(f"\n[bold underline cyan]Targets[/bold underline cyan]")
+    for t in targets:
+        console.print(f"[bold green]+[/bold green] {t.capitalize()}")
+
+    console.print(f"\n[bold underline cyan]Artifacts[/bold underline cyan]")
+    if artifacts:
+        for a in artifacts:
+            if isinstance(a, dict):
+                t_name = a.get("target", "unknown").capitalize()
+                size_kb = a.get("size_bytes", 0) / 1024.0
+                console.print(f"{t_name:<8} [dim]{size_kb:.1f} KB[/dim]")
+    else:
+        sizes = stats.get("generated_sizes", {})
+        for t_name, s_bytes in sizes.items():
+            size_kb = s_bytes / 1024.0
+            console.print(f"{t_name.capitalize():<8} [dim]{size_kb:.1f} KB[/dim]")
+
+    if preproc:
+        console.print(f"\n[bold underline cyan]Preprocessing[/bold underline cyan]")
+        for p in preproc:
+            console.print(f"[bold green]+[/bold green] {p}")
+
+    console.print(f"\n[bold underline cyan]Features[/bold underline cyan]")
+    if feature_names:
+        console.print(f"[bold white]{len(feature_names)} inputs[/bold white] ({', '.join(feature_names)})")
+    else:
+        console.print(f"[bold white]{n_features} inputs[/bold white]")
+
+    if class_names:
+        console.print(f"\n[bold underline cyan]Classes[/bold underline cyan]")
+        for c in class_names:
+            console.print(f" - [magenta]{c}[/magenta]")
+    console.print("")
+
+
