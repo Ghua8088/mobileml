@@ -254,7 +254,7 @@ def test_pipeline_export_with_preprocessor(tmp_path):
     ]).fit(X, y)
 
     pipe_file = str(tmp_path / "iris_pipeline.mml")
-    export(pipe, pipe_file, model_name="IrisPipeline", targets=["c", "java", "swift"])
+    export(pipe, pipe_file, model_name="IrisPipeline", targets=["c", "java", "swift", "python"])
 
     info = inspect_bundle(pipe_file)
     metadata = info["metadata"]
@@ -265,6 +265,44 @@ def test_pipeline_export_with_preprocessor(tmp_path):
         c_code = zf.read("artifacts/c/irispipeline.c").decode("utf-8")
         assert "preprocess_features" in c_code
         assert "StandardScaler" in c_code
+
+        java_code = zf.read("artifacts/java/IrisPipeline.java").decode("utf-8")
+        assert "preprocess(input)" in java_code
+        assert "StandardScaler" in java_code
+
+        swift_code = zf.read("artifacts/swift/IrisPipeline.swift").decode("utf-8")
+        assert "preprocess_features" in swift_code
+        assert "StandardScaler" in swift_code
+
+        py_code = zf.read("artifacts/python/irispipeline.py").decode("utf-8")
+        assert "preprocess(input_vec)" in py_code
+        assert "StandardScaler" in py_code
+
+def test_advanced_pipeline_transformers(tmp_path):
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import Normalizer, RobustScaler, Binarizer
+
+    X, y = load_iris(return_X_y=True)
+    pipe = Pipeline([
+        ('robust', RobustScaler()),
+        ('norm', Normalizer(norm='l2')),
+        ('bin', Binarizer(threshold=0.5)),
+        ('rf', RandomForestClassifier(n_estimators=5, random_state=42))
+    ]).fit(X, y)
+
+    adv_file = str(tmp_path / "adv_pipeline.mml")
+    export(pipe, adv_file, model_name="AdvPipeline", targets=["c", "java", "swift", "python"])
+
+    with zipfile.ZipFile(adv_file, "r") as zf:
+        c_code = zf.read("artifacts/c/advpipeline.c").decode("utf-8")
+        assert "RobustScaler" in c_code
+        assert "Normalizer" in c_code
+        assert "Binarizer" in c_code
+
+        java_code = zf.read("artifacts/java/AdvPipeline.java").decode("utf-8")
+        assert "RobustScaler" in java_code
+        assert "Normalizer" in java_code
+        assert "Binarizer" in java_code
 
 def test_python_cicd_api(tmp_path):
     import mml
@@ -290,6 +328,18 @@ def test_python_cicd_api(tmp_path):
 
     rem_res = mml.remove("CICDModel", target_dir=str(app_dir))
     assert len(rem_res["deleted_files"]) > 0
+
+def test_c_ast_validation():
+    from mml.ast_utils import validate_c_ast
+    valid_c = "double score(const double* input) { return input[0] * 2.0; }"
+    assert validate_c_ast(valid_c) is True
+
+    invalid_c = "double score(const double* input) { return input[0] * ; }"
+    try:
+        validate_c_ast(invalid_c)
+        assert False, "Should have raised SyntaxError on invalid C"
+    except SyntaxError:
+        pass
 
 def test_doctor_parity_check(tmp_path):
     from mml.commands.doctor import DoctorCommand
