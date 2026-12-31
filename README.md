@@ -1,32 +1,52 @@
-# MML (Mobile Machine Learning)
+# mobileml (MML)
 
-> **Zero-dependency, cross-platform Machine Learning models for Android, iOS, React Native, and Flutter.**
+**Train in Python. One command. Call it in your app.**
 
-`mml` automates exporting, compiling, and integrating Machine Learning models (`scikit-learn`, `XGBoost`, `LightGBM`, and preprocessing `Pipeline`s) into mobile apps with **0ms latency, zero native dependencies, and 100% on-device CPU execution**.
-
----
-
-##  Key Features
-
-- **Cross-Platform Support**: Native Android (Java/Kotlin), iOS (Swift), React Native (TypeScript/Java/Swift bridge), and Flutter (Dart/MethodChannel).
-- **Multi-Framework Models**: Train in `scikit-learn` (`RandomForest`, `DecisionTree`), `XGBoost` (`XGBRegressor`), `LightGBM` (`LGBMClassifier`), or export entire `Pipeline`s.
-- **Embedded Preprocessing Engine**: Automatically compiles `StandardScaler`, `MinMaxScaler`, `SimpleImputer`, and `Normalizer` directly into C/Java/Swift code.
-- **Full CLI Tooling**: `mml add`, `mml remove`, `mml list`, `mml verify`, `mml inspect`, `mml validate`, `mml list-targets`.
-- **Cryptographic Verification**: SHA-256 bundle verification, manifest tracking (`mml.config.json`), and duplicate bridge prevention.
-
----
-
-##  Installation
+`mobileml` turns a trained scikit-learn / XGBoost / LightGBM model into a
+ready-to-call API inside your Android, iOS, React Native, or Flutter app —
+with no glue code to write and no Python runtime on the device.
 
 ```bash
-pip install -e .
+mml add iris_pipeline.mml
 ```
 
----
+That is the whole integration step. `mml` detects your mobile project,
+generates the native bindings, registers them with your app, and gives you a
+typed function you can call directly:
 
-## Quickstart Guide
+```typescript
+import { predictIrisPipeline } from './src/mml/IrisPipeline';
 
-### 1. Train & Export Model from Python
+const scores = await predictIrisPipeline([5.1, 3.5, 1.4, 0.2]);
+```
+
+## Why
+
+Putting a classical ML model into a mobile app usually means one of:
+
+- shipping a heavy inference runtime (ONNX Runtime, LiteRT) for a model that
+  is really just a few trees,
+- embedding Python on-device and fighting native library walls, or
+- hand-writing bridge code between generated model code and your app.
+
+mobileml takes a different route. Under the hood it uses
+[m2cgen](https://github.com/BayesWitnesses/m2cgen) to transpile your model —
+including preprocessing steps like scalers and imputers — into native
+C/Java/Swift source code. mobileml's job is everything around that: packaging
+the model into a verified bundle, installing it into your project with one
+command, and exposing it as a clean API in your app's language.
+
+The result:
+
+- **Zero coding to integrate** — commands in, API out
+- **No on-device Python, no inference runtime** — the model is native code
+- **Offline and private** — predictions never leave the device
+- **Preprocessing included** — your `Pipeline` is compiled as one unit, so
+  train/serve skew disappears
+
+## Quickstart
+
+### 1. Train and export in Python
 
 ```python
 from sklearn.datasets import load_iris
@@ -35,14 +55,12 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.ensemble import RandomForestClassifier
 from mml import export
 
-# 1. Train a Preprocessing Pipeline
 X, y = load_iris(return_X_y=True)
 pipeline = Pipeline([
     ('scaler', StandardScaler()),
     ('clf', RandomForestClassifier(n_estimators=10, random_state=42))
 ]).fit(X, y)
 
-# 2. Export to portable .mml bundle
 export(
     pipeline,
     output_path="iris_pipeline.mml",
@@ -53,76 +71,96 @@ export(
 )
 ```
 
----
-
-### 2. Integrate into Mobile Project via CLI
-
-Navigate to your mobile project directory (Android, iOS, React Native, or Flutter) and run:
+### 2. Add it to your mobile project
 
 ```bash
+cd your-mobile-project
 mml add iris_pipeline.mml
 ```
 
-`mml` automatically detects the mobile framework, generates native code bindings, patches package registries (Java `MainApplication.java`, Kotlin `MainApplication.kt`, or Flutter `MainActivity.kt`), and creates client helper wrappers!
+`mml` detects whether your project is Android, iOS, React Native, or Flutter,
+generates native bindings, patches the project registries
+(`MainApplication.java` / `MainApplication.kt` / `MainActivity.kt`), and
+creates the client helper you import.
 
----
+### 3. Call it
 
-## Mobile Usage Examples
-
-### React Native (TypeScript)
+React Native (TypeScript):
 
 ```typescript
 import { predictIrisPipeline } from './src/mml/IrisPipeline';
 
-// Call 100% on-device native ML model asynchronously with 0ms cloud latency!
 const scores = await predictIrisPipeline([5.1, 3.5, 1.4, 0.2]);
-console.log('Prediction Scores:', scores);
 ```
 
-### Flutter (Dart)
+Flutter (Dart):
 
 ```dart
 import 'package:your_app/mml/irispipeline.dart';
 
-// Invoke native ML model MethodChannel
 final scores = await IrisPipeline.predict([5.1, 3.5, 1.4, 0.2]);
-print('Prediction Scores: $scores');
 ```
 
-### Native Android (Java)
+Native Android (Java):
 
 ```java
 import com.mml.generated.IrisPipeline;
 
-double[] input = new double[]{5.1, 3.5, 1.4, 0.2};
-double[] scores = IrisPipeline.score(input);
+double[] scores = IrisPipeline.score(new double[]{5.1, 3.5, 1.4, 0.2});
 ```
 
-### Native iOS (Swift)
+Native iOS (Swift):
 
 ```swift
-import Foundation
-
-let input = [5.1, 3.5, 1.4, 0.2]
-let scores = IrisPipeline.score(input)
+let scores = IrisPipeline.score([5.1, 3.5, 1.4, 0.2])
 ```
 
----
+## CLI
 
-## CLI Command Reference
+| Command | What it does |
+| :--- | :--- |
+| `mml add <bundle>` | Install a model bundle into the current mobile project |
+| `mml remove <model>` | Uninstall a model and unregister its bindings |
+| `mml list` | List installed models and platform bindings |
+| `mml verify <bundle>` | Check a bundle's SHA-256 integrity |
+| `mml inspect <bundle>` | Show bundle metadata, targets, and size |
+| `mml validate <bundle>` | Validate bundle structure against the spec |
+| `mml list-targets` | List supported export targets |
+| `mml doctor` | Check your environment and dependencies |
 
-| Command | Description | Example |
-| :--- | :--- | :--- |
-| `mml add` | Automatically installs model bundle to mobile project | `mml add iris.mml` |
-| `mml remove` | Safely uninstalls model files and unregisters packages | `mml remove IrisPipeline` |
-| `mml list` | Lists all installed models and platform bindings | `mml list --project-dir ./app` |
-| `mml verify` | Runs SHA-256 cryptographic verification | `mml verify iris.mml` |
-| `mml inspect` | Inspects package metadata, targets, and size stats | `mml inspect iris.mml` |
-| `mml validate` | Validates bundle structure against spec schema | `mml validate iris.mml` |
-| `mml list-targets` | Lists all supported target exporters | `mml list-targets` |
+Bundles carry a manifest (`mml.config.json`) with SHA-256 verification, so
+what you exported is exactly what got installed.
 
----
+## Supported models
+
+- scikit-learn estimators and preprocessing `Pipeline`s
+  (`StandardScaler`, `MinMaxScaler`, `SimpleImputer`, `Normalizer`, …)
+- XGBoost (`XGBRegressor`, `XGBClassifier`)
+- LightGBM (`LGBMClassifier`, `LGBMRegressor`)
+
+Model support ultimately follows what m2cgen can transpile. Neural networks
+are out of scope — for those, ONNX Runtime / LiteRT / Core ML are the right
+tools. mobileml is for the classical/tabular models that make up most
+production ML and fit comfortably on a phone CPU.
+
+## Install
+
+mobileml is early. Install from source:
+
+```bash
+git clone https://github.com/Ghua8088/mobileml
+cd mobileml
+pip install -e .
+```
+
+## Status
+
+This is an MVP being actively revived. The core loop — export, `mml add`,
+call the API — works. Expect rough edges around project-structure variations
+in React Native/Flutter templates, large ensembles (generated code grows with
+model size), and categorical features. Issues and PRs with real project
+layouts are especially welcome.
 
 ## License
 
-MIT License © ghua8088
+MIT © ghua8088
